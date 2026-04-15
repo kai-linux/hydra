@@ -2,13 +2,15 @@
 
 See [NORTH_STAR.md](NORTH_STAR.md) for the vision and [STRATEGY.md](STRATEGY.md) for the positioning and sequencing rationale.
 
-## Current state (after Phase 1)
+## Current state (after Phase 2)
 
-- 14/14 tests passing, `ruff check` clean, CI workflow in place.
+- 26/26 tests passing, `ruff check` clean, CI green on 3.11 and 3.12.
 - 6 seed tools ship with the package and auto-populate a fresh user toolbox (`~/.hydra/tools/`).
-- README leads with badges + example session + loop diagram. Demo asciinema still pending.
-- `httpx` added as a hard dep (seed tools need it).
-- Still pending for Phase 2+: retry-with-feedback, real sandboxing, remaining generator deps (`bs4`/`lxml`), async `run()`, structured returns, PyPI, launch.
+- Execution goes through `hydra/executor.py`: sync + async `run()`, structured returns serialized to JSON, subprocess sandbox with timeout.
+- Tool failures trigger self-healing: the generator rewrites the tool with the traceback as context, up to 2 retries.
+- Missing deps in generated tools become a `MissingDependencyError` with an exact `pip install` line.
+- GitHub topics applied. README Safety section rewritten to match reality.
+- Still pending for Phase 3: demo asciinema, PyPI release, docs site, launch post, Claude Desktop recipe.
 
 ## Phase 1 — Make it obviously work
 
@@ -27,20 +29,20 @@ Bottleneck: reliability of the loop. A demo that flakes once loses the user.
 
 Ordered by user-visible impact:
 
-1. [ ] **Retry-with-feedback loop** — on `run_tool` exception, capture traceback, regenerate with the error as context, retry up to N times.
-2. [ ] **Dependency story** — either add `httpx`/`bs4`/`lxml` to `pyproject.toml`, or parse imports from generated code and surface missing deps to the user (with a `pip install` hint).
-3. [ ] **Async `run()` support** — detect coroutine, await properly.
-4. [ ] **Subprocess sandbox** — execute generated tools in a subprocess with timeout, memory cap, restricted env. Substring import-blocking is theater; this is the real mitigation.
-5. [ ] **Structured return types** — allow `dict`/`list`/`pydantic.BaseModel` from `run()`, serialize to JSON for the agent.
+1. [x] **Retry-with-feedback loop** — `run_tool` catches the traceback, hands it to `regenerate_tool` with the previous source, saves the rewrite, retries up to 2 times before surfacing the error.
+2. [x] **Dependency story** — `bs4` and `lxml` are now hard deps (matching the generator's allowlist). Load-time `ModuleNotFoundError` becomes a `MissingDependencyError` with a `pip install <pkg>` hint.
+3. [x] **Async `run()` support** — the executor awaits coroutine `run`s in-process; the sandbox runner uses `asyncio.run` in the child.
+4. [x] **Subprocess sandbox** — default execution path is `hydra/_runner.py` in a subprocess, with timeout (30s default). `HYDRA_UNSAFE_INPROCESS=1` switches to in-process for dev. Documented honestly: contains runaway, not malicious code.
+5. [x] **Structured return types** — `run()` may return `str`/`dict`/`list`/`BaseModel`; non-strings serialize to JSON.
 
-Gate before Phase 3: Phase 1 checklist done, plus items 1 and 4 of Phase 2 (retry + sandbox). Those two make the difference between a demo and a tool people actually run.
+Gate before Phase 3: ✅ met.
 
 ## Phase 3 — Make it discoverable
 
 Bottleneck: reaching the right audience.
 
 - [ ] **PyPI release** — publish as `hydra-agent` (fall back to `hydra-mcp` if taken). Include install snippet in README.
-- [ ] **GitHub topics** — `ai-agent`, `pydantic-ai`, `mcp`, `model-context-protocol`, `anthropic`, `llm-tools`.
+- [x] **GitHub topics** — applied: `ai-agent`, `pydantic-ai`, `mcp`, `model-context-protocol`, `anthropic`, `llm-tools`, `self-extending`, `code-generation`, `claude`.
 - [ ] **Docs site** — GitHub Pages, one page. Loop diagram, live tool gallery, Claude Desktop recipe.
 - [ ] **Launch post** — Show HN + r/LocalLLaMA + X thread. Hook: "my agent writes its own tools and keeps them." Link to asciinema.
 - [ ] **Claude Desktop recipe** — standalone one-pager. Exact config + one concrete workflow.

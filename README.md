@@ -149,8 +149,10 @@ async with agent.run_mcp_servers():
 ```
 hydra/
 ├── agent.py            # PydanticAI agent with the meta-tools
-├── tool_generator.py   # LLM-powered code generation + validation
+├── tool_generator.py   # LLM code generation + self-healing retries
 ├── tool_store.py       # Persistence, dynamic import, seeding
+├── executor.py         # Sync/async execution, subprocess sandbox
+├── _runner.py          # Sandbox subprocess entry point
 ├── mcp_server.py       # FastMCP server exposing the toolbox
 ├── cli.py              # Rich interactive REPL
 └── seed_tools/         # Ships with the repo, copied on first run
@@ -174,14 +176,26 @@ hydra/
 | `view_tool_source` | Inspect a tool's source code |
 | `remove_tool` | Delete a tool permanently |
 
+### Execution model
+
+- **Sync or async.** A generated `run()` can be `def` or `async def`. Async tools are awaited automatically.
+- **Structured returns.** `run()` may return a `str`, `dict`, `list`, or pydantic `BaseModel`. Non-strings are serialized to JSON for the agent.
+- **Self-healing retries.** If a tool raises at runtime, the agent feeds the code + traceback back to the LLM, rewrites the tool, saves the new version, and retries (default: 2 retries).
+
 ### Safety
 
-Generated tools are validated before being loaded:
-- Syntax check via `compile()`
-- A callable `run()` function is required
-- A small blocklist catches obvious exfil patterns (`eval`, `exec`, `os.system`, `subprocess.Popen`, `__import__`)
+Generated tools run in a **subprocess sandbox** by default:
 
-This is a first cut. Substring-based blocking is trivially bypassed; real sandboxing (subprocess + timeouts + restricted env) is on the roadmap — see [PLAN.md](PLAN.md). Until then: **do not expose Hydra to untrusted input**.
+- Each invocation spawns a fresh subprocess with a timeout (30s default)
+- Crashes in the child do not affect the parent
+- Pre-load validation: syntax check, `run()` presence, blocklist for obvious exfil patterns
+
+Limits you should know about:
+
+- The subprocess inherits your filesystem and network access. This contains *runaway* code, not *malicious* code. Treat it like running code from a gist you trust — not code from strangers.
+- The blocklist is substring-based and trivially bypassed by a determined adversary. **Do not expose Hydra to untrusted user input.**
+
+Dev escape hatch: `HYDRA_UNSAFE_INPROCESS=1` skips the sandbox and runs tools in-process (faster, but no isolation). Use only when iterating locally.
 
 ## Configuration
 
@@ -191,6 +205,7 @@ hydra --model anthropic:claude-sonnet-4-20250514
 hydra list-tools                       # list without entering the REPL
 
 HYDRA_NO_SEED=1 hydra                  # skip first-run seed copy
+HYDRA_UNSAFE_INPROCESS=1 hydra         # run tools in-process (no sandbox)
 ```
 
 ## Development

@@ -11,10 +11,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 
 from mcp.server.fastmcp import FastMCP
 
+from hydra.executor import execute
 from hydra.tool_store import ToolStore
 
 # Initialize the MCP server
@@ -69,8 +71,7 @@ def run_hydra_tool(tool_name: str, arguments: str = "{}") -> str:
         return f"Invalid JSON: {e}"
 
     try:
-        result = tool.fn(**kwargs)
-        return str(result)
+        return asyncio.run(execute(tool, kwargs))
     except Exception as e:
         return f"Error: {type(e).__name__}: {e}"
 

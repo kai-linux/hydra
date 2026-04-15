@@ -7,8 +7,11 @@ from dataclasses import dataclass
 
 from pydantic_ai import Agent, RunContext
 
-from hydra.tool_generator import GeneratedTool, ToolSpec, generate_tool
+from hydra.executor import execute
+from hydra.tool_generator import GeneratedTool, ToolSpec, generate_tool, regenerate_tool
 from hydra.tool_store import ToolStore
+
+DEFAULT_MAX_RETRIES = 2
 
 SYSTEM_PROMPT = """\
 You are Hydra, a self-extending AI agent. You start with a small set of meta-tools
@@ -151,11 +154,34 @@ def create_hydra_agent(
         except json.JSONDecodeError as e:
             return f"Invalid JSON arguments: {e}"
 
-        try:
-            result = tool.fn(**kwargs)
-            return str(result)
-        except Exception as e:
-            return f"Tool '{tool_name}' execution error: {type(e).__name__}: {e}"
+        last_error: str | None = None
+        for attempt in range(DEFAULT_MAX_RETRIES + 1):
+            try:
+                return await execute(tool, kwargs)
+            except Exception as e:
+                last_error = f"{type(e).__name__}: {e}"
+                if attempt >= DEFAULT_MAX_RETRIES:
+                    break
+                # Regenerate with the failure as context, reload, retry.
+                regen = await regenerate_tool(
+                    name=tool.metadata.name,
+                    description=tool.metadata.description,
+                    previous_code=tool.source_code,
+                    error=last_error,
+                    model=ctx.deps.model_name,
+                )
+                if not regen.success:
+                    break
+                try:
+                    tool = ctx.deps.tool_store.save_tool(
+                        name=regen.name,
+                        code=regen.code,
+                        description=regen.description,
+                    )
+                except Exception:
+                    break
+
+        return f"Tool '{tool_name}' failed after retries: {last_error}"
 
     @agent.tool
     async def view_tool_source(ctx: RunContext[HydraDeps], tool_name: str) -> str:

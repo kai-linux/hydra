@@ -15,12 +15,16 @@ RULES:
 3. Include a clear docstring on `run()` describing what it does.
 4. Only import from the Python stdlib or these allowed packages:
    httpx, beautifulsoup4 (bs4), lxml, json, re, pathlib, datetime, math,
-   csv, hashlib, base64, urllib, subprocess, os, sys, textwrap
+   csv, hashlib, base64, urllib, textwrap
 5. Keep it focused - one tool, one purpose.
 6. Handle errors gracefully - return error messages, don't raise.
 7. Do NOT include any module-level docstring (the framework adds metadata).
 8. Do NOT include `if __name__` blocks.
 9. The function MUST be named exactly `run`.
+10. `run` may be `async def` when the work benefits from it (HTTP calls,
+    concurrency). The framework awaits it automatically.
+11. `run` may return a str, dict, list, or pydantic BaseModel — structured
+    values are serialized to JSON for the caller.
 
 EXAMPLE OUTPUT:
 ```python
@@ -107,6 +111,51 @@ Description: {spec.description}
         )
 
 
+async def regenerate_tool(
+    name: str,
+    description: str,
+    previous_code: str,
+    error: str,
+    model: str = "anthropic:claude-sonnet-4-20250514",
+) -> GeneratedTool:
+    """Ask the LLM to fix a tool whose previous version raised at runtime.
+
+    Feeds the failing code and the error back in so the model can patch the
+    specific issue rather than re-drafting blindly.
+    """
+    generator = Agent(model, system_prompt=GENERATOR_SYSTEM_PROMPT)
+
+    prompt = f"""The tool below raised an error when called. Rewrite it so the
+error is fixed. Keep the same name, description, and public signature.
+
+Name: {name}
+Description: {description}
+
+Previous code:
+```python
+{previous_code}
+```
+
+Runtime error:
+{error}
+
+Return ONLY the corrected Python code.
+"""
+    try:
+        result = await generator.run(prompt)
+        code = _clean_code(result.output)
+        _validate_code(code)
+        return GeneratedTool(name=name, description=description, code=code)
+    except Exception as e:
+        return GeneratedTool(
+            name=name,
+            description=description,
+            code="",
+            success=False,
+            error=str(e),
+        )
+
+
 def _clean_code(raw: str) -> str:
     """Strip markdown fences and whitespace from LLM output."""
     code = raw.strip()
@@ -124,8 +173,8 @@ def _validate_code(code: str) -> None:
     # Syntax check
     compile(code, "<generated>", "exec")
 
-    # Must contain a run() function
-    if "def run(" not in code:
+    # Must contain a run() function (sync or async)
+    if "def run(" not in code and "async def run(" not in code:
         raise ValueError("Generated code must contain a `run()` function")
 
     # Block dangerous patterns

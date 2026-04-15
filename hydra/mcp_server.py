@@ -11,10 +11,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
-from pathlib import Path
-from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 

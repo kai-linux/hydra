@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
 
 from pydantic_ai import Agent, RunContext
 
 from hydra.tool_generator import GeneratedTool, ToolSpec, generate_tool
-from hydra.tool_store import LoadedTool, ToolStore
+from hydra.tool_store import ToolStore
 
 SYSTEM_PROMPT = """\
 You are Hydra, a self-extending AI agent. You start with a small set of meta-tools

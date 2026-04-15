@@ -15,7 +15,7 @@ from hydra.tool_generator import _clean_code, _validate_code
 class TestToolStore:
     def setup_method(self):
         self.tmpdir = tempfile.mkdtemp()
-        self.store = ToolStore(self.tmpdir)
+        self.store = ToolStore(self.tmpdir, seed=False)
 
     def test_save_and_load(self):
         code = '''
@@ -45,11 +45,27 @@ def run(x: int, y: int) -> int:
         self.store.save_tool("doubler", code, "Doubles a number")
 
         # Create a fresh store pointing to the same directory
-        store2 = ToolStore(self.tmpdir)
+        store2 = ToolStore(self.tmpdir, seed=False)
         store2.load_all()
         tool = store2.get_tool("doubler")
         assert tool is not None
         assert tool.fn(5) == 10
+
+    def test_seeding_on_empty_dir(self):
+        """A fresh toolbox gets populated with shipped seed tools."""
+        empty = tempfile.mkdtemp()
+        ToolStore(empty, seed=True)
+        seeded = list(Path(empty).glob("*.py"))
+        assert len(seeded) > 0, "Expected seed tools to be copied into empty toolbox"
+
+    def test_seeding_skipped_when_dir_non_empty(self):
+        """Seeding must not overwrite or add to a toolbox that already has tools."""
+        code = 'def run() -> str:\n    """Noop."""\n    return "ok"'
+        self.store.save_tool("already_here", code, "Pre-existing tool")
+        before = {p.name for p in Path(self.tmpdir).glob("*.py")}
+        ToolStore(self.tmpdir, seed=True)
+        after = {p.name for p in Path(self.tmpdir).glob("*.py")}
+        assert before == after
 
     def test_parameter_extraction(self):
         code = '''

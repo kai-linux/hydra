@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
-import json
+import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+
+DEFAULT_TOOLS_DIR = Path.home() / ".hydra" / "tools"
+SEED_DIR = Path(__file__).parent / "seed_tools"
 
 
 @dataclass
@@ -39,10 +43,24 @@ class ToolStore:
     the module docstring.
     """
 
-    def __init__(self, tools_dir: str | Path | None = None):
-        self.tools_dir = Path(tools_dir) if tools_dir else Path.cwd() / "generated_tools"
+    def __init__(self, tools_dir: str | Path | None = None, seed: bool = True):
+        self.tools_dir = Path(tools_dir) if tools_dir else DEFAULT_TOOLS_DIR
         self.tools_dir.mkdir(parents=True, exist_ok=True)
         self._loaded: dict[str, LoadedTool] = {}
+        if seed and os.environ.get("HYDRA_NO_SEED") != "1":
+            self._maybe_seed()
+
+    def _maybe_seed(self) -> None:
+        """Copy seed tools into the toolbox on first use (empty dir only)."""
+        if not SEED_DIR.is_dir():
+            return
+        existing = [p for p in self.tools_dir.glob("*.py") if not p.name.startswith("_")]
+        if existing:
+            return
+        for src in sorted(SEED_DIR.glob("*.py")):
+            if src.name.startswith("_"):
+                continue
+            shutil.copy2(src, self.tools_dir / src.name)
 
     def load_all(self) -> dict[str, LoadedTool]:
         """Load all tools from the tools directory."""

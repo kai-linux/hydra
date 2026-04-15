@@ -13,6 +13,6 @@ venv/
 .pytest_cache/
 .DS_Store
 
-# Generated tools are user-specific
-generated_tools/*.py
-!generated_tools/__init__.py
+# Runtime toolbox lives in ~/.hydra/tools/ (per-user).
+# Anything accidentally created at repo root is ignored.
+/generated_tools/

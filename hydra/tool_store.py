@@ -15,6 +15,22 @@ from typing import Any, Callable
 DEFAULT_TOOLS_DIR = Path.home() / ".hydra" / "tools"
 SEED_DIR = Path(__file__).parent / "seed_tools"
 
+# Map PyPI install names to top-level import names where they differ.
+_IMPORT_TO_PIP = {"bs4": "beautifulsoup4", "PIL": "pillow", "cv2": "opencv-python"}
+
+
+class MissingDependencyError(ImportError):
+    """Raised when a generated tool needs a package that isn't installed."""
+
+    def __init__(self, tool: str, missing: str):
+        self.tool = tool
+        self.missing = missing
+        pip_name = _IMPORT_TO_PIP.get(missing, missing)
+        super().__init__(
+            f"Tool '{tool}' needs the '{missing}' package. "
+            f"Install it with: pip install {pip_name}"
+        )
+
 
 @dataclass
 class ToolMetadata:
@@ -133,7 +149,10 @@ class ToolStore:
 
         module = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module
-        spec.loader.exec_module(module)
+        try:
+            spec.loader.exec_module(module)
+        except ModuleNotFoundError as e:
+            raise MissingDependencyError(path.stem, e.name or "?") from e
 
         # Extract the run() function
         run_fn = getattr(module, "run", None)
